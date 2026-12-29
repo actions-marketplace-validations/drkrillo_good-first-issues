@@ -113,6 +113,27 @@
             flex: 0 1 180px;
         }
 
+        #clearFilters,
+        #resetSort {
+            padding: 9px 13px;
+            font-size: 14px;
+            border: none;
+            border-radius: 7px;     
+            background-color: var(--btn-bg);
+            color: var(--btn-text);
+            cursor: pointer;
+        }
+
+        #clearFilters:hover,
+        #resetSort:hover {
+            background-color: var(--btn-hover);
+        }
+
+        #resultStatus {
+            margin: 0 0 12px;
+            font-size: 14px;
+        }
+
         /* ── table ── */
         .table-wrapper {
             overflow-x: auto;
@@ -197,6 +218,16 @@
         a:hover {
             text-decoration: underline;
         }
+        @media (max-width: 600px) {
+          th, td {
+              padding: 9px 12px;
+          }
+
+          td:first-child {
+              min-width: 120px;
+              overflow-wrap: anywhere;
+          }
+      }
     </style>
 </head>
 
@@ -212,8 +243,11 @@
         <select id="languageFilter" aria-label="Filter by language">
             <option value="">All languages</option>
         </select>
-
+        <button type="button" id="clearFilters">Clear filters</button>
+        <button type="button" id="resetSort" hidden>Reset sort</button>
     </div>
+
+    <p id="resultStatus" role="status"></p>
 
     <div class="table-wrapper">
         <table id="issuesTable"></table>
@@ -223,16 +257,12 @@
 
 <script>
     let issuesData = []
-    let currentSearch = "";
-    let currentLanguage = "";
-    let sortColumn = null;
-    let sortDir = "desc";
+    let sorts = []; // [{ column, dir }], highest priority first
 
     const COLUMNS = [
         { key: "repo",       label: "Repo" },
         { key: "language",   label: "Language" },
-        { key: "title",      label: "Title", truncate: 90 },
-        { key: "url",        label: "URL",      render: "link", linkText: "Open Issue" },
+        { key: "title", label: "Title", render: "link", href: "url", truncate: 90 },
         { key: "comments",   label: "Comments", sortable: true, numeric: true, align: "center" },
         { key: "labels",     label: "Labels" },
         { key: "created_at", label: "Created",  sortable: true },
@@ -242,15 +272,18 @@
     const $ = (id) => document.getElementById(id);
     const searchBox = $("searchBox");
     const languageFilter = $("languageFilter");
+    const resultStatus = $("resultStatus");
     const table = $("issuesTable");
+    const resetSort = $("resetSort");
 
     function handleSort(column) {
-        if (sortColumn === column) {
-            sortDir = sortDir === "desc" ? "asc" : "desc";
-        } else {
-            sortColumn = column;
-            sortDir = "desc";
-        }
+        const existing = sorts.find(s => s.column === column);
+        let dir = existing ? existing.dir : "desc";
+
+        if (existing && sorts[0] === existing) {
+          dir = dir === "desc" ? "asc" : "desc";
+         }
+         sorts = [{ column, dir }, ...sorts.filter(s => s !== existing)];
         updateTable();
     }
 
@@ -278,19 +311,23 @@
                 btn.className = "sort-btn";
                 btn.type = "button";
 
-                const indicator = sortColumn === col.key
-                    ? (sortDir === "asc" ? " \u25B2" : " \u25BC")
+                 const position = sorts.findIndex(s => s.column === col.key);
+                 const sort = sorts[position];
+                 const indicator = sort
+                 
+                 ? ` ${sort.dir === "asc" ? "\u25B2" : "\u25BC"} ${position + 1}`
                     : "";
+
                 btn.textContent = col.label + indicator;
 
                 btn.addEventListener("click", () => handleSort(col.key));
                 th.appendChild(btn);
 
-                if (sortColumn === col.key) {
-                    th.setAttribute("aria-sort", sortDir === "asc" ? "ascending" : "descending");
-                } else {
-                    th.setAttribute("aria-sort", "none");
-                }
+            // aria-sort belongs on the primary column only
+            if (position === 0) {
+                  th.setAttribute("aria-sort", sort.dir === "asc" ? "ascending" : "descending");
+            }    
+                
             } else {
                 th.textContent = col.label;
             }
@@ -308,17 +345,23 @@
                 }
                 const value = row[idx[col.key]];
 
+                const isTruncated = col.truncate && value.length > col.truncate;
+                const displayValue = isTruncated ? value.slice(0, col.truncate).trimEnd() + "…" : value;
+
                 if (col.render === "link") {
-                    const a = document.createElement("a");
-                    a.href = col.href ? row[idx[col.href]] : value;
-                    a.innerText = col.linkText || value;
-                    a.target = "_blank";
-                    td.appendChild(a);
-                } else if (col.truncate && value.length > col.truncate) {
-                    td.innerText = value.slice(0, col.truncate).trimEnd() + "…";
-                    td.title = value;
+                    const content = document.createElement("a");
+                    content.innerText = col.linkText || displayValue;
+                    content.href = col.href ? row[idx[col.href]] : value;
+                    content.target = "_blank";
+                    if (isTruncated) {
+                        content.title = value;
+                    }
+                    td.appendChild(content);
                 } else {
-                    td.innerText = value;
+                    td.innerText = displayValue;
+                    if (isTruncated) {
+                        td.title = value;
+                    }
                 }
                 tr.appendChild(td);
             });
@@ -333,15 +376,19 @@
     }
 
     function updateTable() {
+        if (!issuesData.length) return;
 
         const header = issuesData[0];
         let rows = issuesData.slice(1);
+        const total = rows.length;
+        const currentSearch = searchBox.value.toLowerCase();
+        const currentLanguage = languageFilter.value;
 
         const languageIdx = getColumnIndex(header, "language");
 
         if (currentSearch !== "") {
             rows = rows.filter(row => {
-                return row.join(" ").toLowerCase().includes(currentSearch.toLowerCase())
+                return row.join(" ").toLowerCase().includes(currentSearch);
             });
         }
 
@@ -351,32 +398,39 @@
             });
         }
 
-        if (sortColumn) {
-            const sortIdx = getColumnIndex(header, sortColumn);
-            const col = COLUMNS.find(c => c.key === sortColumn);
-            const isNumeric = col && col.numeric;
-            rows.sort((a, b) => {
-                const av = a[sortIdx];
-                const bv = b[sortIdx];
-                const cmp = isNumeric ? Number(av) - Number(bv) : av.localeCompare(bv);
-                return sortDir === "asc" ? cmp : -cmp;
-            });
-        }
+       rows.sort((a, b) => {
+            for (const { column, dir } of sorts) {
+               const i = getColumnIndex(header, column);
+             const isNumeric = COLUMNS.find(c => c.key === column).numeric;
+            const cmp = isNumeric ? Number(a[i]) - Number(b[i]) : a[i].localeCompare(b[i]);
+               if (cmp !== 0) {
+                    return dir === "asc" ? cmp : -cmp;
+               }
+           }
+           return 0;
+      });
 
+       resetSort.hidden = sorts.length === 0;
+
+        const count = `${rows.length} of ${total} issues`;
+        resultStatus.textContent = rows.length === 0
+            ? `${count} — No issues match your filters.`
+            : count;
         renderTable([header, ...rows]);
     }
 
-    searchBox.addEventListener("input", () => {
-        currentSearch = searchBox.value;
-
-         updateTable();
-    });
-
-    languageFilter.addEventListener("change", () => {
-        currentLanguage = languageFilter.value;
-
+    searchBox.addEventListener("input", updateTable);
+    languageFilter.addEventListener("change", updateTable);
+    $("clearFilters").addEventListener("click", () => {
+        searchBox.value = "";
+        languageFilter.value = "";
         updateTable();
-    })
+    });
+    resetSort.addEventListener("click", () => {
+       sorts = [];
+        updateTable();
+    });
+   
 
     fetch("good_first_issues.csv")
         .then(response => response.text())
@@ -405,7 +459,7 @@
                         languageFilter.appendChild(option);
                     });
 
-                    renderTable(issuesData)
+                    updateTable();
                 }
             });
         })

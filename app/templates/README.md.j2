@@ -33,7 +33,7 @@ Add the following step to any workflow file:
 
 ```yaml
 - name: Fetch good first issues
-  uses: drkrillo/good-first-issues@main
+  uses: drkrillo/good-first-issues@v2
   with:
     usernames: "owner1,owner2,owner3"
     github-token: ${{ "{{" }} secrets.GITHUB_TOKEN {{ "}}" }}
@@ -61,6 +61,9 @@ Did the repo helped you finding an issue? learning something? Consider giving it
 ---
 
 ## Good First Issues <sub><sub>Last run: {{today}}</sub></sub>
+
+> [!NOTE]
+> **Don't want your project listed?** [Open an issue](https://github.com/drkrillo/good-first-issues/issues/new/choose) and I'll remove it, no questions asked.
 
 | Repo | Language | Title | Comments | Created | Updated |
 |---|---|---|---|---|---|

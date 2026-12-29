@@ -5,7 +5,7 @@ This project uses `pytest` and enforces **100% coverage** on every pull request.
 ## Running the tests
 
 ```bash
-pip install -r requirements.txt -r requirements-mcp.txt
+pip install -r requirements-dev.txt -r requirements-mcp.txt
 pytest --cov=app --cov-report=term-missing
 ```
 
@@ -18,6 +18,21 @@ To check the coverage gate the same way CI does:
 ```bash
 coverage report --fail-under=100
 ```
+
+## Browser checks for issue filters
+
+Run `python -m http.server 8000 --bind 127.0.0.1` from the repository root
+and open http://127.0.0.1:8000/ in a browser.
+
+1. Check that both numbers in the initial count match the number of data rows
+   in the CSV, excluding the header.
+2. Select a language and type part of a visible title. The first number should
+   track the matching rows as you type. The total should stay the same.
+3. Sort by Comments and then Created. Search for a string absent from the data.
+   Expect zero matches and a message explaining why the table is empty.
+4. Click **Clear filters**. The search field should be empty, the language
+   should be **All languages**, and all rows should return in the selected
+   sort order. The empty message should disappear.
 
 ## Continuous integration
 
@@ -66,8 +81,12 @@ Grouped in classes, one per component:
 
 The MCP tools, each against a dataset written to `tmp_path` and pointed at with
 `ISSUES_CSV`: `search_issues` with and without filters, `list_languages`,
-`list_repositories`, that the three tools are registered and described for the
-model, and the `__main__` block.
+`list_repositories`, `dataset_info`, that all four tools are registered and
+described for the model, and the `__main__` block. `load_dataset` is also
+covered without a local
+file: the published CSV is fetched through a mocked `requests.get` (never a
+real request), including cache hits, expiry, stale-cache fallback, and fetch
+errors.
 
 ### `app/tests/test_update_issues.py`
 
